@@ -143,6 +143,8 @@ back to this default matrix when it is not:
 Resolve every affected repository the same way as the CLI checkout: a
 verified checkout supplied by the user or an authorized clone with the
 user's personal fork as `origin` and the conforma repository as `upstream`.
+Fetch upstream remote-tracking refs (`git fetch upstream --prune`) for
+every affected repository before inspecting it or branching from it.
 Never push a patch branch to the conforma upstream.
 
 Sweep rules:
