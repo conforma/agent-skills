@@ -32,7 +32,7 @@ For other source-code, product, configuration, or image vulnerabilities, classif
 | Input | Required | Default | Example |
 |---|---:|---|---|
 | Jira browse URL or RHSA reference | yes | none; ask if absent | `https://redhat.atlassian.net/browse/EC-2217` or `RHSA 172528` |
-| Conforma CLI checkout | yes for patch work | use a verified checkout supplied by the user; otherwise ask whether to provide a path or authorize a clone of their personal fork | `/work/cli` |
+| Conforma CLI checkout | yes for CLI patch work | use a verified checkout supplied by the user; otherwise ask whether to provide a path or authorize a clone of their personal fork | `/work/cli` |
 | Affected org repositories | golang CVE tickets | derive from the ticket's repository list, or the default org scope matrix below | `.conforma/cli`, `.conforma/policy`, `.conforma/go-gather` |
 | Release scope | confirm | current Pyxis releases plus `main` | `release-v0.7`, `release-v0.8` |
 | Registry authentication | as needed | existing host login | `podman login registry.redhat.io` |
@@ -91,6 +91,8 @@ Recognize published advisory identifiers such as `RHSA-2026:69126` and `RHSA-202
 
 ## Scope and repository preflight
 
+Run the CLI preflight in this section only when `conforma/cli` is in scope. A ticket scoped to other repositories skips the CLI checkout and the Pyxis release-branch resolution; resolve those repositories as described in "Go-module org scope".
+
 Resolve and verify `CLI_REPO` before mutation:
 
 - Verify `origin` is the user's personal fork and `upstream` is the intended Conforma repository by inspecting `git remote -v`.
@@ -98,7 +100,7 @@ Resolve and verify `CLI_REPO` before mutation:
 - Check `git`, `go`, `podman`, `skopeo`, `rpm`, `rpmdev-vercmp`, `jq`, `yq`, `curl`, and `sha256sum` as required by the selected remediation class.
 - For RPM assessment, `scripts/assess.sh` downloads `current-release-tags.sh` and `rpm-version-checker.sh` from an immutable `conforma/hacks` commit, verifies each expected SHA-256 before execution, and removes them on exit. The pinned revision and hashes are in the script; no `conforma/hacks` checkout is needed.
 - Fetch upstream remote-tracking refs with `git fetch upstream --prune`.
-- Run the bundled release-branch helper on every invocation. It fetches the current Pyxis configuration and extracts the `rhtas/ec-rhel9` content-stream tags:
+- Run the bundled release-branch helper on every CLI-scoped invocation. It fetches the current Pyxis configuration and extracts the `rhtas/ec-rhel9` content-stream tags:
 
   ```bash
   bash "$SKILL_DIR/scripts/active-release-branches.sh" --repo-dir "$CLI_REPO"
@@ -147,8 +149,10 @@ Sweep rules:
 
 - Check every Go module in each repository, not only the root: nested
   modules such as `tools/`, `acceptance/`, and `api/` keep their own
-  `go.mod` and `go.sum`. Match module paths in both the require list and
-  `go.sum`.
+  `go.mod` and `go.sum`. Match module paths in the require list first, and
+  use `go.sum` only to find candidates: a checksum-only match is not an
+  affected dependency. Confirm the module is in the module graph
+  (`go list -m` or `go mod graph`) before treating it as affected.
 - GitHub code search cannot be the sole evidence. It indexes default
   branches only and excludes forks; for example the org's
   `go-containerregistry` fork disappears from results, and `knative-service`
@@ -215,14 +219,14 @@ For each affected repository and branch, resolved from the ticket's repository l
    relevant `go.sum` entries.
 2. From each module root containing the target, run `go list -m -json "$MODULE"` and inspect both `Version` and `Replace`. If a replacement is present, evaluate the replacement's effective version or source, not just the version required in `go.mod`. For a local-path replacement or one without a comparable version, inspect its `go.mod` and source. If you cannot verify that the effective implementation includes the fix, classify the release as `blocked`; do not claim it is fixed.
 3. If the effective module/replacement version is at or above the fixed version, or a local replacement's source is verified to contain the fix, inspect the published image's `org.opencontainers.image.revision` label and verify it matches the release revision containing that dependency update. Report the ticket as already fixed for that release; do not create a no-op patch.
-4. Otherwise create a branch from current `upstream/<base>` and update the module with Go tooling. In the repository root, use:
+4. Otherwise create a branch from current `upstream/<base>` and update the module with Go tooling. From each affected module root, use:
 
    ```bash
    go get "$MODULE@$SELECTED_VERSION"
    go mod tidy
    ```
 
-   If nested modules such as `tools/` exist, run the equivalent commands from each affected module directory. Keep the change limited to the named module and generated module files. Do not modify an unverified local replacement as a substitute for an authoritative fixed version.
+   A module root is the repository root when it has a root `go.mod`, otherwise each nested module directory such as `tools/` or `api/` that contains the target. Keep the change limited to the named module and generated module files. Do not modify an unverified local replacement as a substitute for an authoritative fixed version.
 5. Run `go mod verify`, the repository's focused tests, and `go test ./...`. If nested modules exist, run their module verification and tests too. Do not skip failures.
 6. Reinspect every affected `go.mod`, the effective replacement, and the image/source evidence before reporting the release fixed.
 7. Create the commit with the mandatory Go-module commit template below.
@@ -238,18 +242,26 @@ possible before creating branches:
    (`https://proxy.golang.org/<module>/@v/list` and `@latest`) and read the
    fix in the tagged source when the advisory does not name a fixed
    version. Proxy `@latest` can lag newer tags; pin explicit versions.
+   Proxy URLs escape uppercase letters in module paths as `!` plus the
+   lowercase letter (`github.com/Azure/go-ansiterm` becomes
+   `github.com/!azure/go-ansiterm`); prefer
+   `go list -m -versions <module>` over hand-built URLs.
 2. When a newer line exists on the required path, verify it is actually
    fixed by reading the code. New tags on moved module paths can still
    carry vulnerable code; for example `eclipse-keypont/crypto11` v1.7.0-rc1
    still passes GCM nonces unchecked.
 3. If no fixed version exists on the required module path, fetch the newest
    `.mod` of the importing modules from proxy.golang.org and the `go.mod` of
-   their default branch on GitHub. If none requires the fixed module, the
-   ticket is blocked: draft a comment for the ticket (never post it without
-   approval) naming the upstream tips and the exact module path and version
-   each still pins, and record the revisit check: watch upstream `go.mod` on
-   the default branch, or proxy `@v/list`, for a release requiring the fixed
-   module, then bump the importers in the affected repositories.
+   their default branch on GitHub. An importer that requires the fixed
+   module, or that no longer requires the affected module at all, is an
+   upgrade path: bump the importer in the affected repositories. Only when
+   every importer still requires a vulnerable module path is the ticket
+   blocked: draft a comment for the ticket (never post it without approval)
+   naming the upstream tips and the exact module path and version each
+   still pins, and record the revisit check: watch upstream `go.mod` on the
+   default branch, or proxy `@v/list`, for a release that requires the
+   fixed module or drops the affected module, then bump the importers in
+   the affected repositories.
 4. Interim remediation, only with explicit user approval: a `replace`
    directive pinning the affected module path to a fixed module. Precedent:
    the containerd/v2 replace in https://github.com/conforma/policy/pull/1979.
@@ -388,7 +400,7 @@ If no patch is needed, say why for every affected release. If the issue is unsup
 - Errata page not pasted or truncated: stop and request the complete contents.
 - Jira access failure or truncated issue/comments: stop and request complete inputs.
 - Missing exact fixed NVR/module version: stop and ask for advisory Builds or equivalent authoritative evidence.
-- Transitive Go module with no reachable fixed version: classify the ticket blocked and draft the ticket comment naming the upstream pins. Do not force a bump, and add no `replace` directive without user approval.
+- Transitive Go module with no reachable fixed version and no importer release that requires the fixed module or drops the affected module: classify the ticket blocked and draft the ticket comment naming the upstream pins. Do not force a bump, and add no `replace` directive without user approval.
 - No checkout available: ask whether the user will provide an existing checkout path or authorize a clone of their personal fork; never guess the fork URL.
 - Non-RPM/non-Go vulnerability: classify and hand off; do not guess.
 - UBI latest lacks an RPM fix: stop; do not bump a digest.
