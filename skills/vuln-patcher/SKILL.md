@@ -218,7 +218,7 @@ For each affected repository and branch, resolved from the ticket's repository l
    the root `go.mod`, nested module `go.mod` files such as `tools/`, and the
    relevant `go.sum` entries.
 2. From each module root containing the target, run `go list -m -json "$MODULE"` and inspect both `Version` and `Replace`. If a replacement is present, evaluate the replacement's effective version or source, not just the version required in `go.mod`. For a local-path replacement or one without a comparable version, inspect its `go.mod` and source. If you cannot verify that the effective implementation includes the fix, classify the release as `blocked`; do not claim it is fixed.
-3. If the effective module/replacement version is at or above the fixed version, or a local replacement's source is verified to contain the fix, inspect the published image's `org.opencontainers.image.revision` label and verify it matches the release revision containing that dependency update. Report the ticket as already fixed for that release; do not create a no-op patch.
+3. If the effective module/replacement version is at or above the fixed version, or a local replacement's source is verified to contain the fix, inspect the published image's `org.opencontainers.image.revision` label and verify it matches the release revision containing that dependency update. Report the ticket as already fixed for that release; do not create a no-op patch. If the repository publishes no image, report the release as fixed in source and state that artifact verification is unavailable.
 4. Otherwise create a branch from current `upstream/<base>` and update the module with Go tooling. From each affected module root, use:
 
    ```bash
@@ -226,7 +226,7 @@ For each affected repository and branch, resolved from the ticket's repository l
    go mod tidy
    ```
 
-   A module root is the repository root when it has a root `go.mod`, otherwise each nested module directory such as `tools/` or `api/` that contains the target. Keep the change limited to the named module and generated module files. Do not modify an unverified local replacement as a substitute for an authoritative fixed version.
+   Run the commands from every affected module root: the repository root when its `go.mod` contains the target, and each nested module directory such as `tools/` or `api/` whose `go.mod` contains the target, even when a root module also exists. Keep the change limited to the named module and generated module files. Do not modify an unverified local replacement as a substitute for an authoritative fixed version.
 5. Run `go mod verify`, the repository's focused tests, and `go test ./...`. If nested modules exist, run their module verification and tests too. Do not skip failures.
 6. Reinspect every affected `go.mod`, the effective replacement, and the image/source evidence before reporting the release fixed.
 7. Create the commit with the mandatory Go-module commit template below.
@@ -252,11 +252,13 @@ possible before creating branches:
    still passes GCM nonces unchecked.
 3. If no fixed version exists on the required module path, fetch the newest
    `.mod` of the importing modules from proxy.golang.org and the `go.mod` of
-   their default branch on GitHub. An importer that requires the fixed
-   module, or that no longer requires the affected module at all, is an
-   upgrade path: bump the importer in the affected repositories. Only when
-   every importer still requires a vulnerable module path is the ticket
-   blocked: draft a comment for the ticket (never post it without approval)
+   their default branch on GitHub. An importer release that requires the
+   fixed module, or a release that no longer requires the affected module
+   at all, is an upgrade path: bump the importer in the affected
+   repositories, re-resolve the full module graph, and keep the ticket
+   blocked if any vulnerable path remains. Only when every importer
+   release still requires a vulnerable module path is the ticket blocked:
+   draft a comment for the ticket (never post it without approval)
    naming the upstream tips and the exact module path and version each
    still pins, and record the revisit check: watch upstream `go.mod` on the
    default branch, or proxy `@v/list`, for a release that requires the
@@ -399,7 +401,7 @@ If no patch is needed, say why for every affected release. If the issue is unsup
 - Published advisory ID without an engineering errata number: ask for the engineering number or URL; do not guess the mapping.
 - Errata page not pasted or truncated: stop and request the complete contents.
 - Jira access failure or truncated issue/comments: stop and request complete inputs.
-- Missing exact fixed NVR/module version: stop and ask for advisory Builds or equivalent authoritative evidence.
+- Missing exact fixed NVR/module version for an RPM or a direct module: stop and ask for advisory Builds or equivalent authoritative evidence. For a transitive Go module, apply the next rule instead.
 - Transitive Go module with no reachable fixed version and no importer release that requires the fixed module or drops the affected module: classify the ticket blocked and draft the ticket comment naming the upstream pins. Do not force a bump, and add no `replace` directive without user approval.
 - No checkout available: ask whether the user will provide an existing checkout path or authorize a clone of their personal fork; never guess the fork URL.
 - Non-RPM/non-Go vulnerability: classify and hand off; do not guess.
