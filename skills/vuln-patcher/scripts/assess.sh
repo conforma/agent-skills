@@ -62,7 +62,7 @@ printf 'origin: %s\n' "$origin_url"
 printf 'upstream: %s\n' "$upstream_url"
 printf 'Target RPM NVR: %s\n' "$RPM_NVR"
 printf 'Refreshing upstream remote refs without changing the worktree...\n'
-git -C "$REPO_DIR" fetch upstream --prune
+git -C "$REPO_DIR" fetch upstream --prune '+refs/heads/*:refs/remotes/upstream/*'
 
 HACKS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vuln-patcher-hacks.XXXXXX")" ||
   fail 'could not create temporary directory for hacks scripts'
