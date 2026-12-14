@@ -99,7 +99,7 @@ Resolve and verify `CLI_REPO` before mutation:
 - Require a clean worktree.
 - Check `git`, `go`, `podman`, `skopeo`, `rpm`, `rpmdev-vercmp`, `jq`, `yq`, `curl`, and `sha256sum` as required by the selected remediation class.
 - For RPM assessment, `scripts/assess.sh` downloads `current-release-tags.sh` and `rpm-version-checker.sh` from an immutable `conforma/hacks` commit, verifies each expected SHA-256 before execution, and removes them on exit. The pinned revision and hashes are in the script; no `conforma/hacks` checkout is needed.
-- Fetch upstream remote-tracking refs with `git fetch upstream --prune`.
+- Fetch all in-scope upstream branches with `git fetch upstream --prune '+refs/heads/*:refs/remotes/upstream/*'`; a plain fetch honors the configured fetch refspec and can leave branches stale in a single-branch clone.
 - Run the bundled release-branch helper on every CLI-scoped invocation. It fetches the current Pyxis configuration and extracts the `rhtas/ec-rhel9` content-stream tags:
 
   ```bash
@@ -143,9 +143,11 @@ back to this default matrix when it is not:
 Resolve every affected repository the same way as the CLI checkout: a
 verified checkout supplied by the user or an authorized clone with the
 user's personal fork as `origin` and the conforma repository as `upstream`.
-Fetch upstream remote-tracking refs (`git fetch upstream --prune`) for
-every affected repository before inspecting it or branching from it.
-Never push a patch branch to the conforma upstream.
+Refresh every in-scope upstream branch before inspecting it or branching
+from it, regardless of the configured fetch refspec:
+`git fetch upstream --prune '+refs/heads/*:refs/remotes/upstream/*'`.
+Verify each `upstream/<base>` ref used as evidence or a branch base
+matches the remote tip. Never push a patch branch to the conforma upstream.
 
 Sweep rules:
 
