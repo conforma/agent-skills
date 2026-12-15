@@ -141,7 +141,7 @@ Use `<setup-directory>/policy/` directly. The [ec-setup skill](../ec-setup/SKILL
 If no policy source is found, tell the user that the policy Rego files are needed. They can provide a `--policy` path, use the `ec-setup` skill with the log, provide `--setup-dir`, or pull the policy manually:
 
 ```bash
-conftest pull --policy . oci::quay.io/enterprise-contract/ec-release-policy:konflux
+conftest pull --policy . oci::quay.io/conforma/release-policy:konflux
 ```
 
 This creates the `./policy/release/...` structure.
