@@ -44,7 +44,7 @@ OCI references (starting with `oci::`) are conftest bundles that must be downloa
 conftest pull --policy ./policies <OCI_URL>
 
 # Example:
-conftest pull --policy ./policies oci::quay.io/enterprise-contract/ec-release-policy:konflux
+conftest pull --policy ./policies oci::quay.io/conforma/release-policy:konflux
 
 # Result:
 ./policies/
