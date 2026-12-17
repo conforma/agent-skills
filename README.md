@@ -35,9 +35,11 @@ Client conventions change. Confirm native discovery paths and command syntax in 
 | Skill | Purpose | Additional requirements |
 |---|---|---|
 | [`capture-context`](skills/capture-context/SKILL.md) | Record reusable subsystem knowledge after implementation. | Repository file access |
+| [`create-future-sprints`](skills/create-future-sprints/SKILL.md) | Keep three numbered Conforma sprints ahead; dry run by default and create-only with `--apply`. | Atlassian MCP board/sprint read and create capabilities; Python 3.9+ with Eastern timezone data |
 | [`ec-debug-violations`](skills/ec-debug-violations/SKILL.md) | Analyze Conforma validation logs and investigate violations. | Python 3; `kubectl` for TaskRun logs; policy access tools as needed |
 | [`ec-policy-debugging`](skills/ec-policy-debugging/SKILL.md) | Understand a policy rule by inspecting its source, metadata, tests, and input data. | Python 3 for the bundled log summarizer; `pytest` to run its tests |
 | [`ec-setup`](skills/ec-setup/SKILL.md) | Prepare a local reproduction from a Conforma validation log. | Conforma CLI and `conftest`; registry access for OCI policy sources |
+| [`ensure-konflux-update-stories`](skills/ensure-konflux-update-stories/SKILL.md) | Ensure each upcoming Conforma sprint has a Konflux deployment Story; dry run by default, with explicit `--apply` for changes. | Atlassian MCP board/sprint read, project field metadata, and issue search/read/create/edit capabilities |
 | [`generate-policy`](skills/generate-policy/SKILL.md) | Create and verify Conforma policy rules, configuration, and tests. | Conforma CLI and OPA; image/key/registry access when validating an image |
 | [`groom`](skills/groom/SKILL.md) | Assess one Jira story and, after confirmation, post a review and readiness label. | Jira MCP capabilities for reading, commenting, and updating labels |
 | [`mid-sprint-add`](skills/mid-sprint-add/SKILL.md) | Record a mid-sprint addition and optionally move the issue into the sprint. | Jira MCP capabilities |
