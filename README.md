@@ -35,6 +35,7 @@ Client conventions change. Confirm native discovery paths and command syntax in 
 | Skill | Purpose | Additional requirements |
 |---|---|---|
 | [`capture-context`](skills/capture-context/SKILL.md) | Record reusable subsystem knowledge after implementation. | Repository file access |
+| [`create-future-sprints`](skills/create-future-sprints/SKILL.md) | Keep three numbered Conforma sprints ahead; dry run by default and create-only with `--apply`. | Atlassian MCP board/sprint read and create capabilities; Python 3.9+ with Eastern timezone data |
 | [`ec-debug-violations`](skills/ec-debug-violations/SKILL.md) | Analyze Conforma validation logs and investigate violations. | Python 3; `kubectl` for TaskRun logs; policy access tools as needed |
 | [`ec-policy-debugging`](skills/ec-policy-debugging/SKILL.md) | Understand a policy rule by inspecting its source, metadata, tests, and input data. | Python 3 for the bundled log summarizer; `pytest` to run its tests |
 | [`ec-setup`](skills/ec-setup/SKILL.md) | Prepare a local reproduction from a Conforma validation log. | Conforma CLI and `conftest`; registry access for OCI policy sources |
