@@ -18,6 +18,7 @@ EXPECTED_SKILLS = {
     "ec-debug-violations",
     "ec-policy-debugging",
     "ec-setup",
+    "ensure-konflux-update-stories",
     "generate-policy",
     "groom",
     "mid-sprint-add",
@@ -251,3 +252,68 @@ def test_future_sprint_calendar_rejects_ambiguous_inputs():
         result = sprint_calendar_result(name, end)
         assert result.returncode != 0
         assert not result.stdout
+
+
+def test_konflux_story_payload_uses_named_fields_and_runtime_sprint_id():
+    instructions = (SKILLS / "ensure-konflux-update-stories" / "SKILL.md").read_text(encoding="utf-8")
+    examples = [
+        json.loads(example)
+        for example in re.findall(r"```json\n(.*?)\n```", instructions, re.DOTALL)
+    ]
+    create = next(example for example in examples if "issueType" in example)
+    assert create["projectKey"] == "EC"
+    assert create["issueType"] == "Story"
+    assert create["priority"] == "Normal"
+    assert create["fields"] == [{"name": "Story Points", "value": 3}]
+    assert create["sprint"] == {"id": "<target sprint ID>"}
+    assert create["contentFormat"] == "markdown"
+    description = re.search(r"```markdown\n(.*?)\n```", instructions, re.DOTALL)
+    assert description and create["description"] == description.group(1)
+    for sprint_name, sprint_start_date in (
+        ("Conforma 30-01", "Jan 2, 2030"),
+        ("Conforma 30-02", "Jan 23, 2030"),
+    ):
+        rendered = create["description"].format(
+            sprint_name=sprint_name,
+            sprint_start_date=sprint_start_date,
+        )
+        assert rendered.endswith(
+            "This Jira tracks preparing and shipping a Conforma update to RH Konflux, "
+            f"scheduled for the {sprint_name} sprint starting {sprint_start_date}."
+        )
+        assert "{sprint_name}" not in rendered
+        assert "{sprint_start_date}" not in rendered
+        without_start_date = create["description"].replace(
+            " starting {sprint_start_date}", ""
+        ).format(sprint_name=sprint_name)
+        assert without_start_date.endswith(
+            "This Jira tracks preparing and shipping a Conforma update to RH Konflux, "
+            f"scheduled for the {sprint_name} sprint."
+        )
+    assert "planned `startDate`" in instructions
+    assert "omit the entire ` starting {sprint_start_date}` clause" in instructions
+    assert "refreshed sprint's actual name and `startDate`" in instructions
+    assert "release workflow guide" in create["description"]
+    assert not re.search(r"customfield_\d+", instructions)
+    assert "assignToSprint" not in create
+    assert "requiredFieldsOnly: false" in instructions
+    assert "storyPointsFieldId" in instructions
+
+
+def test_konflux_story_reconciles_created_keys_before_replanning():
+    instructions = (SKILLS / "ensure-konflux-update-stories" / "SKILL.md").read_text(encoding="utf-8")
+    planning = instructions.split("## Step 4:", 1)[1].split("## Step 5:", 1)[0]
+    verification = instructions.split("Verify each changed issue", 1)[1].split("## Step 6:", 1)[0]
+
+    assert "known returned issue key" in planning
+    assert "pending keys reported by a previous run" in planning
+    assert "**No exact-title issue and no known created issue:**" in planning
+    assert "Do not plan another **CREATE** for that sprint" in planning
+    assert "other unblocked sprints may continue" in planning
+    for section in (planning, verification):
+        assert "`getJiraIssue`" in section
+        assert "PENDING VERIFICATION" in section
+    assert "retain its returned issue key together with the target sprint ID" in verification
+    assert "Include pending issue keys and sprint IDs in the report" in verification
+    assert verification.index("reconcile with `getJiraIssue`") < verification.index("Finally refresh candidates")
+    assert "Confirm no further CREATE/UPDATE only for fully verified sprints" in verification
