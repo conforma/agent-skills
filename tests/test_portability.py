@@ -1,10 +1,12 @@
 """Offline checks for the portable skill catalog and its bundled helper."""
 
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -12,9 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 EXPECTED_SKILLS = {
     "capture-context",
+    "create-future-sprints",
     "ec-debug-violations",
     "ec-policy-debugging",
     "ec-setup",
+    "ensure-konflux-update-stories",
     "generate-policy",
     "groom",
     "mid-sprint-add",
@@ -99,6 +103,8 @@ def test_skill_catalog_and_local_links():
         "allowed-tools:",
         "argument-hint:",
         "WebFetch",
+        "/skill:",
+        "tool_search",
         "/install-plugin",
         "~/.claude/",
         ".claude/settings.json",
@@ -186,3 +192,128 @@ For more information see docs
                 assert value in result.stdout
 
         assert_skill_catalog(copied_skills)
+
+
+def sprint_calendar_result(name, end):
+    instructions = (SKILLS / "create-future-sprints" / "SKILL.md").read_text(encoding="utf-8")
+    match = re.search(r"^python3 - [^\n]+ <<'PY'\n(.*?)^PY\n", instructions, re.MULTILINE | re.DOTALL)
+    assert match, "Missing runnable sprint calendar example"
+    return subprocess.run(
+        [sys.executable, "-", name, end],
+        input=match.group(1),
+        cwd=tempfile.gettempdir(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+
+def test_future_sprint_calendar_rollover_and_dst():
+    # Fictional examples exercise year rollover, an 18th sprint, and both DST changes.
+    cases = (
+        ("Conforma 29-17", "2030-01-02T00:00:00Z", "Conforma 30-01",
+         "2030-01-02T10:00:00-05:00", "2030-01-23T10:00:00-05:00", 504),
+        ("Conforma 30-02", "2030-02-13T00:00:00Z", "Conforma 30-03",
+         "2030-02-13T10:00:00-05:00", "2030-03-06T10:00:00-05:00", 504),
+        ("Conforma 30-03", "2030-03-06T10:00:00-05:00", "Conforma 30-04",
+         "2030-03-06T10:00:00-05:00", "2030-03-27T10:00:00-04:00", 503),
+        ("Conforma 30-14", "2030-10-30T10:00:00-04:00", "Conforma 30-15",
+         "2030-10-30T10:00:00-04:00", "2030-11-20T10:00:00-05:00", 505),
+        ("Conforma 30-17", "2030-12-25T10:00:00-05:00", "Conforma 30-18",
+         "2030-12-25T10:00:00-05:00", "2031-01-15T10:00:00-05:00", 504),
+        ("Conforma 30-18", "2031-01-15T10:00:00-05:00", "Conforma 31-01",
+         "2031-01-15T10:00:00-05:00", "2031-02-05T10:00:00-05:00", 504),
+    )
+    for name, end, expected_name, expected_start, expected_end, hours in cases:
+        result = sprint_calendar_result(name, end)
+        assert result.returncode == 0, result.stderr
+        planned = json.loads(result.stdout)
+        assert planned["name"] == expected_name
+        assert planned["startDate"] == expected_start
+        assert planned["endDate"] == expected_end
+        start = datetime.fromisoformat(planned["startDate"])
+        finish = datetime.fromisoformat(planned["endDate"])
+        assert start.weekday() == finish.weekday() == 2
+        assert start.hour == finish.hour == 10
+        assert finish.date() - start.date() == timedelta(weeks=3)
+        assert finish.astimezone(timezone.utc) - start.astimezone(timezone.utc) == timedelta(hours=hours)
+        assert planned["boundaryGapHours"] == (15 if end.endswith("Z") else 0)
+
+
+def test_future_sprint_calendar_rejects_ambiguous_inputs():
+    for name, end in (
+        ("Other 30-02", "2030-02-13T00:00:00Z"),
+        ("Conforma 30-00", "2030-02-13T00:00:00Z"),
+        ("Conforma 30-02", "2030-02-13T00:00:00"),
+        ("Conforma 30-02", "2030-02-14T00:00:00Z"),
+        ("Conforma 28-02", "2030-02-13T00:00:00Z"),
+    ):
+        result = sprint_calendar_result(name, end)
+        assert result.returncode != 0
+        assert not result.stdout
+
+
+def test_konflux_story_payload_uses_named_fields_and_runtime_sprint_id():
+    instructions = (SKILLS / "ensure-konflux-update-stories" / "SKILL.md").read_text(encoding="utf-8")
+    examples = [
+        json.loads(example)
+        for example in re.findall(r"```json\n(.*?)\n```", instructions, re.DOTALL)
+    ]
+    create = next(example for example in examples if "issueType" in example)
+    assert create["projectKey"] == "EC"
+    assert create["issueType"] == "Story"
+    assert create["priority"] == "Normal"
+    assert create["fields"] == [{"name": "Story Points", "value": 3}]
+    assert create["sprint"] == {"id": "<target sprint ID>"}
+    assert create["contentFormat"] == "markdown"
+    description = re.search(r"```markdown\n(.*?)\n```", instructions, re.DOTALL)
+    assert description and create["description"] == description.group(1)
+    for sprint_name, sprint_start_date in (
+        ("Conforma 30-01", "Jan 2, 2030"),
+        ("Conforma 30-02", "Jan 23, 2030"),
+    ):
+        rendered = create["description"].format(
+            sprint_name=sprint_name,
+            sprint_start_date=sprint_start_date,
+        )
+        assert rendered.endswith(
+            "This Jira tracks preparing and shipping a Conforma update to RH Konflux, "
+            f"scheduled for the {sprint_name} sprint starting {sprint_start_date}."
+        )
+        assert "{sprint_name}" not in rendered
+        assert "{sprint_start_date}" not in rendered
+        without_start_date = create["description"].replace(
+            " starting {sprint_start_date}", ""
+        ).format(sprint_name=sprint_name)
+        assert without_start_date.endswith(
+            "This Jira tracks preparing and shipping a Conforma update to RH Konflux, "
+            f"scheduled for the {sprint_name} sprint."
+        )
+    assert "planned `startDate`" in instructions
+    assert "omit the entire ` starting {sprint_start_date}` clause" in instructions
+    assert "refreshed sprint's actual name and `startDate`" in instructions
+    assert "release workflow guide" in create["description"]
+    assert not re.search(r"customfield_\d+", instructions)
+    assert "assignToSprint" not in create
+    assert "requiredFieldsOnly: false" in instructions
+    assert "storyPointsFieldId" in instructions
+
+
+def test_konflux_story_reconciles_created_keys_before_replanning():
+    instructions = (SKILLS / "ensure-konflux-update-stories" / "SKILL.md").read_text(encoding="utf-8")
+    planning = instructions.split("## Step 4:", 1)[1].split("## Step 5:", 1)[0]
+    verification = instructions.split("Verify each changed issue", 1)[1].split("## Step 6:", 1)[0]
+
+    assert "known returned issue key" in planning
+    assert "pending keys reported by a previous run" in planning
+    assert "**No exact-title issue and no known created issue:**" in planning
+    assert "Do not plan another **CREATE** for that sprint" in planning
+    assert "other unblocked sprints may continue" in planning
+    for section in (planning, verification):
+        assert "`getJiraIssue`" in section
+        assert "PENDING VERIFICATION" in section
+    assert "retain its returned issue key together with the target sprint ID" in verification
+    assert "Include pending issue keys and sprint IDs in the report" in verification
+    assert verification.index("reconcile with `getJiraIssue`") < verification.index("Finally refresh candidates")
+    assert "Confirm no further CREATE/UPDATE only for fully verified sprints" in verification
